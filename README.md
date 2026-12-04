@@ -1,8 +1,9 @@
 # Agy Doc Viewer
 
-[![Licencia: MIT](https://img.shields.io/badge/Licencia-MIT-blue.svg)](./LICENSE)
-[![MCP Apps SEP-1865](https://img.shields.io/badge/MCP%20Apps-SEP--1865-2563EB.svg)](https://github.com/modelcontextprotocol/ext-apps)
-[![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933.svg)](https://nodejs.org/)
+[![Licencia: MIT](https://img.shields.io/badge/Licencia-MIT-blue.svg?style=flat)](./LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6.svg?style=flat)](https://www.typescriptlang.org/)
+[![MCP Apps SEP-1865](https://img.shields.io/badge/MCP%20Apps-SEP--1865-2563EB.svg?style=flat)](https://github.com/modelcontextprotocol/ext-apps)
+[![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933.svg?style=flat)](https://nodejs.org/)
 
 **Agy Doc Viewer** es un plugin local open-source para **Google Antigravity** con un **MCP App (`SEP-1865`)** integrado que permite visualizar archivos `.pdf`, `.docx`, `.pptx` e imágenes (`.jpg`, `.jpeg`, `.png`, `.webp`, `.svg`) directamente dentro del **panel lateral (`aux_pane`)**, la **vista global** de la barra lateral o **inline en el chat**, y enviar fragmentos seleccionados o referencias de página/diapositiva al agente.
 
@@ -31,40 +32,18 @@
 
 ## Arquitectura
 
-```mermaid
-flowchart LR
-  Host["Antigravity Host<br/>(aux_pane / global / inline)"]
-  Server["Servidor MCP<br/>(Node.js + Stdio)"]
-  App["MCP App UI<br/>(HTML único en iframe)"]
-  FS["Sistema de archivos local<br/>(Rutas validadas)"]
+El plugin separa la superficie de visualización, el servidor MCP y el acceso al sistema de archivos en cuatro capas bien delimitadas:
 
-  Host -- "tools/call: open_document<br/>(metadatos < 2 KiB)" --> Server
-  Host -- "resources/read: ui://agy-doc-viewer/app.html" --> Server
-  Host <--> |"SEP-1865 postMessage<br/>(tema, updateModelContext)"| App
-  App -- "herramientas app-only:<br/>app_read_document_chunk<br/>app_read_docx / app_prepare_pptx" --> Server
-  Server -- "PathValidator + Sanitizadores" --> FS
-```
-
-### Estructura del proyecto
-
-```text
-agy-doc-viewer/
-├── plugin.json                 # Manifiesto oficial del plugin de Antigravity
-├── mcp_config.json             # Configuración del servidor MCP (${PLUGIN_ROOT}, ${PLUGIN_DATA})
-├── assets/logo.svg             # Icono vectorial de alto contraste
-├── skills/doc-viewer/SKILL.md  # Guía para el agente sobre cuándo usar cada herramienta
-├── rules/AGENTS.md             # Regla de enrutamiento automático para documentos locales
-├── src/
-│   ├── shared/                 # Tipos, límites y constantes SEP-1865 compartidas
-│   ├── server/                 # Servidor MCP, PathValidator, lector por chunks, DOCX, PPTX y recientes
-│   └── ui/                     # UI con @modelcontextprotocol/ext-apps + visores PDF/DOCX/PPTX/Imágenes
-├── tests/                      # Tests unitarios y de integración MCP con Vitest
-└── scripts/                    # Scripts de instalación local para Windows y macOS/Linux
-```
+| Capa | Componente | Responsabilidad principal |
+| :--- | :--- | :--- |
+| **Host** | Antigravity (`aux_pane` / `global` / `inline`) | Invoca herramientas públicas (`open_document`, `preview_document_inline`), carga `ui://agy-doc-viewer/app.html` y sincroniza tema y `updateModelContext` vía `SEP-1865 postMessage`. |
+| **Interfaz (UI)** | MCP App autocontenida (`dist/ui/index.html`) | Renderiza PDF, DOCX, PPTX e imágenes en un `iframe` offline sin CDN y solicita datos binarios por bloques mediante herramientas `app`-only (`app_read_document_chunk`, `app_read_docx`, `app_prepare_pptx`). |
+| **Servidor MCP** | Node.js + Stdio (`dist/server/index.cjs`) | Devuelve metadatos ligeros (`< 2 KiB`) al modelo, gestiona chunks Base64 de 480 KiB, convierte DOCX/PPTX y mantiene historial de recientes y preferencias. |
+| **Seguridad y FS** | `PathValidator` + sanitizadores | Resuelve symlinks (`realpathSync`), restringe rutas a `$HOME` o raíces permitidas, bloquea archivos sensibles y sanitiza HTML/SVG antes de entregarlos a la UI. |
 
 ---
 
-## Instalación local
+## Puesta en marcha
 
 ### Requisitos
 
@@ -72,7 +51,7 @@ agy-doc-viewer/
 - **Google Antigravity**
 - *(Opcional)* **LibreOffice (`soffice`)** si deseas renderizado de diapositivas `.pptx` con fidelidad exacta vía PDF cacheado; sin LibreOffice funciona igual con el visor nativo integrado.
 
-### Instalación en un comando
+### Instalación y ejecución
 
 Clona el repositorio e instala las dependencias:
 
@@ -136,6 +115,27 @@ npm run dev:ui
 
 ---
 
-## Licencia
+## Estructura del proyecto
 
-Distribuido bajo licencia [MIT](./LICENSE).
+```text
+agy-doc-viewer/
+├── plugin.json                 # Manifiesto oficial del plugin de Antigravity
+├── mcp_config.json             # Configuración del servidor MCP (${PLUGIN_ROOT}, ${PLUGIN_DATA})
+├── assets/logo.svg             # Icono vectorial de alto contraste
+├── skills/doc-viewer/SKILL.md  # Guía para el agente sobre cuándo usar cada herramienta
+├── rules/AGENTS.md             # Regla de enrutamiento automático para documentos locales
+├── src/
+│   ├── shared/                 # Tipos, límites y constantes SEP-1865 compartidas
+│   ├── server/                 # Servidor MCP, PathValidator, lector por chunks, DOCX, PPTX y recientes
+│   └── ui/                     # UI con @modelcontextprotocol/ext-apps + visores PDF/DOCX/PPTX/Imágenes
+├── tests/                      # Tests unitarios y de integración MCP con Vitest
+└── scripts/                    # Scripts de instalación local para Windows y macOS/Linux
+```
+
+---
+
+## Licencia y autoría
+
+Distribuido bajo licencia **MIT**. Consulta el archivo [LICENSE](./LICENSE) para más detalles.
+
+Desarrollado por **Terry Cuenca** ([@tcuenca1](https://github.com/tcuenca1)).

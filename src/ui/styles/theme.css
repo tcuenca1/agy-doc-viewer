@@ -297,10 +297,11 @@ button:disabled {
   min-height: 0;
   overflow: auto;
   background: var(--bg-secondary);
-  padding: 20px;
+  padding: 20px 16px 32px;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  gap: 18px;
 }
 
 .pptx-slide-outer {
@@ -606,16 +607,19 @@ button:disabled {
 /* PDF Viewer */
 .pdf-viewport {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   background: var(--bg-secondary);
-  padding: 16px;
+  padding: 18px 16px 32px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 16px;
 }
 
 .pdf-page-shell {
   position: relative;
+  flex-shrink: 0;
   background: #ffffff;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16);
   border-radius: 3px;

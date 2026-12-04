@@ -345,8 +345,26 @@ export async function mountDocxViewer(
     }
   };
 
+  const onPageWheel = (event: WheelEvent) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.1 : 1 / 1.1;
+    zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * factor));
+    applyZoom();
+  };
+
+  const onReaderWheel = (event: WheelEvent) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    readerFontSize = Math.min(22, Math.max(11, readerFontSize + (event.deltaY < 0 ? 1 : -1)));
+    article.style.setProperty('--docx-font-size', `${readerFontSize}px`);
+    fontLabel.textContent = `${readerFontSize}px`;
+  };
+
   pageScroll.addEventListener('scroll', onPageScroll, { passive: true });
+  pageScroll.addEventListener('wheel', onPageWheel, { passive: false });
   readerScroll.addEventListener('scroll', onReaderScroll, { passive: true });
+  readerScroll.addEventListener('wheel', onReaderWheel, { passive: false });
 
   btnPageMode.addEventListener('click', () => {
     mode = 'page';
@@ -417,7 +435,9 @@ export async function mountDocxViewer(
     },
     destroy(): void {
       pageScroll.removeEventListener('scroll', onPageScroll);
+      pageScroll.removeEventListener('wheel', onPageWheel);
       readerScroll.removeEventListener('scroll', onReaderScroll);
+      readerScroll.removeEventListener('wheel', onReaderWheel);
     },
   };
 }

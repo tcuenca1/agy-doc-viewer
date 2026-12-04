@@ -10,6 +10,7 @@ export interface UiStrings {
   clearContextTitle: string;
   langToggleTitle: string;
   errorTitle: string;
+  backToLauncher: string;
   toolErrorFallback: string;
   cancelled: string;
   loadingRecent: string;
@@ -84,6 +85,7 @@ const ES: UiStrings = {
   clearContextTitle: 'Quitar contexto adjunto del visor',
   langToggleTitle: 'Cambiar idioma de la interfaz (ES / EN)',
   errorTitle: 'No se pudo mostrar el documento',
+  backToLauncher: '← Volver a documentos recientes',
   toolErrorFallback: 'La herramienta devolvió un error.',
   cancelled: 'La carga del documento fue cancelada.',
   loadingRecent: 'Cargando documentos recientes…',
@@ -159,6 +161,7 @@ const EN: UiStrings = {
   clearContextTitle: 'Clear attached viewer context',
   langToggleTitle: 'Switch UI language (ES / EN)',
   errorTitle: 'Unable to display document',
+  backToLauncher: '← Back to recent documents',
   toolErrorFallback: 'The tool returned an error.',
   cancelled: 'Document loading was cancelled.',
   loadingRecent: 'Loading recent documents…',

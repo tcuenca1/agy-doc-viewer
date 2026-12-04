@@ -6,13 +6,19 @@ import type { ActiveViewerHandle } from './viewer-types.js';
 const EMU_PER_PX = 9525; // 914400 EMU/inch / 96 px/inch
 const DEFAULT_SLIDE_W = 960;
 const DEFAULT_SLIDE_H = 540;
-const MIN_ZOOM = 0.4;
+const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 2.5;
 
 interface ParsedSlide {
   index: number;
   xmlPath: string;
   relsPath: string;
+}
+
+interface SlideSlot {
+  slideNum: number;
+  outer: HTMLDivElement;
+  canvas: HTMLDivElement;
 }
 
 function resolveRelativeZipPath(baseFile: string, target: string): string {
@@ -121,7 +127,6 @@ export async function mountPptxViewer(
   const zip = await JSZip.loadAsync(bytes);
   const parser = new DOMParser();
 
-  // Determine slide size and canonical slide ordering
   let slideW = DEFAULT_SLIDE_W;
   let slideH = DEFAULT_SLIDE_H;
   const slides: ParsedSlide[] = [];
@@ -163,7 +168,6 @@ export async function mountPptxViewer(
     }
   }
 
-  // Fallback if presentation.xml lacked ordered sldIds
   if (slides.length === 0) {
     const fallbackFiles = Object.keys(zip.files)
       .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
@@ -236,7 +240,7 @@ export async function mountPptxViewer(
   const btnFit = document.createElement('button');
   btnFit.type = 'button';
   btnFit.textContent = s.fit;
-  btnFit.title = s.fitViewport;
+  btnFit.title = s.fitWidth;
 
   const btnNotes = document.createElement('button');
   btnNotes.type = 'button';
@@ -247,23 +251,12 @@ export async function mountPptxViewer(
   zoomGroup.append(btnZoomOut, zoomLabel, btnZoomIn, btnFit, btnNotes);
   controls.append(navGroup, zoomGroup);
 
-  // --- Layout ---
+  // --- Continuous scrollable deck ---
   const wrapper = document.createElement('div');
   wrapper.className = 'pptx-wrapper';
 
   const viewportEl = document.createElement('div');
   viewportEl.className = 'pptx-viewport';
-
-  const slideOuter = document.createElement('div');
-  slideOuter.className = 'pptx-slide-outer';
-
-  const slideCanvas = document.createElement('div');
-  slideCanvas.className = 'pptx-slide';
-  slideCanvas.style.width = `${slideW}px`;
-  slideCanvas.style.height = `${slideH}px`;
-
-  slideOuter.appendChild(slideCanvas);
-  viewportEl.appendChild(slideOuter);
 
   const notesBar = document.createElement('aside');
   notesBar.className = 'speaker-notes-bar';
@@ -272,59 +265,14 @@ export async function mountPptxViewer(
   wrapper.append(viewportEl, notesBar);
   stage.appendChild(wrapper);
 
-  const applyZoom = () => {
-    slideCanvas.style.transform = `scale(${zoom})`;
-    slideCanvas.style.transformOrigin = 'top left';
-    slideOuter.style.width = `${Math.ceil(slideW * zoom)}px`;
-    slideOuter.style.height = `${Math.ceil(slideH * zoom)}px`;
-    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
-  };
+  const slots: SlideSlot[] = [];
 
-  const fitSlide = () => {
-    const availW = Math.max(240, viewportEl.clientWidth - 40);
-    const availH = Math.max(180, viewportEl.clientHeight - 40);
-    zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(availW / slideW, availH / slideH)));
-    applyZoom();
-  };
-
-  const updateNotesPanel = () => {
-    const noteText = notesBySlide[String(currentSlide)];
-    if (showNotes && noteText) {
-      notesBar.hidden = false;
-      notesBar.innerHTML = '';
-      const heading = document.createElement('div');
-      heading.className = 'speaker-notes-title';
-      heading.textContent = t().speakerNotesHeading(t().slide, currentSlide);
-      const body = document.createElement('p');
-      body.className = 'speaker-notes-text';
-      body.textContent = noteText;
-      notesBar.append(heading, body);
-    } else {
-      notesBar.hidden = true;
-    }
-  };
-
-  const renderSlide = async (slideNum: number) => {
-    currentSlide = Math.min(Math.max(1, slideNum), totalSlides);
-    slideInput.value = String(currentSlide);
-    btnPrev.disabled = currentSlide <= 1;
-    btnNext.disabled = currentSlide >= totalSlides;
-
-    slideCanvas.innerHTML = '';
+  const populateSlideCanvas = async (slideCanvas: HTMLDivElement, slideMeta: ParsedSlide) => {
     slideCanvas.style.backgroundColor = '#ffffff';
-
-    const slideMeta = slides[currentSlide - 1];
-    if (!slideMeta) {
-      slideCanvas.innerHTML = `<div class="pptx-empty">${t().emptyPptx}</div>`;
-      updateNotesPanel();
-      return;
-    }
-
     const slideXml = await zip.files[slideMeta.xmlPath].async('text');
     const slideDoc = parser.parseFromString(slideXml, 'application/xml');
     const slideRels = await parseRels(zip, slideMeta.relsPath);
 
-    // Background color
     const bgPr = getElementsByLocalName(slideDoc, 'bgPr')[0] ?? null;
     const bgColor = readSolidColor(bgPr);
     if (bgColor) {
@@ -332,15 +280,11 @@ export async function mountPptxViewer(
     }
 
     const spTree = getElementsByLocalName(slideDoc, 'spTree')[0];
-    if (!spTree) {
-      updateNotesPanel();
-      return;
-    }
+    if (!spTree) return;
 
     for (let i = 0; i < spTree.children.length; i += 1) {
       const child = spTree.children[i];
 
-      // Text & shape elements (<p:sp>)
       if (child.localName === 'sp') {
         const box = readTransformBox(child);
         if (!box) continue;
@@ -391,7 +335,6 @@ export async function mountPptxViewer(
               if (rPr) {
                 const sz = Number(rPr.getAttribute('sz') ?? 0);
                 if (sz > 0) {
-                  // OOXML sz is in 1/100th of a point; 1pt = 1.333px
                   span.style.fontSize = `${(sz / 100) * 1.333}px`;
                 }
                 if (rPr.getAttribute('b') === '1') span.style.fontWeight = '700';
@@ -420,7 +363,6 @@ export async function mountPptxViewer(
         continue;
       }
 
-      // Embedded images (<p:pic>)
       if (child.localName === 'pic') {
         const box = readTransformBox(child);
         if (!box) continue;
@@ -454,7 +396,6 @@ export async function mountPptxViewer(
         continue;
       }
 
-      // Tables (<p:graphicFrame> with <a:tbl>)
       if (child.localName === 'graphicFrame') {
         const tbl = getElementsByLocalName(child, 'tbl')[0];
         const box = readTransformBox(child);
@@ -473,7 +414,7 @@ export async function mountPptxViewer(
           for (const cell of cells) {
             const td = document.createElement('td');
             const texts = getElementsByLocalName(cell, 't')
-              .map((t) => t.textContent ?? '')
+              .map((tNode) => tNode.textContent ?? '')
               .join(' ')
               .trim();
             td.textContent = texts;
@@ -484,22 +425,116 @@ export async function mountPptxViewer(
         slideCanvas.appendChild(tableEl);
       }
     }
-
-    updateNotesPanel();
-    onSelectionChange();
   };
 
-  btnPrev.addEventListener('click', () => void renderSlide(currentSlide - 1));
-  btnNext.addEventListener('click', () => void renderSlide(currentSlide + 1));
-  btnZoomOut.addEventListener('click', () => {
-    zoom = Math.max(MIN_ZOOM, zoom / 1.15);
-    applyZoom();
-  });
-  btnZoomIn.addEventListener('click', () => {
-    zoom = Math.min(MAX_ZOOM, zoom * 1.15);
-    applyZoom();
-  });
-  btnFit.addEventListener('click', () => fitSlide());
+  if (slides.length === 0) {
+    const emptyOuter = document.createElement('div');
+    emptyOuter.className = 'pptx-slide-outer';
+    const emptySlide = document.createElement('div');
+    emptySlide.className = 'pptx-slide';
+    emptySlide.style.width = `${slideW}px`;
+    emptySlide.style.height = `${slideH}px`;
+    emptySlide.innerHTML = `<div class="pptx-empty">${t().emptyPptx}</div>`;
+    emptyOuter.appendChild(emptySlide);
+    viewportEl.appendChild(emptyOuter);
+    slots.push({ slideNum: 1, outer: emptyOuter, canvas: emptySlide });
+  } else {
+    for (const slideMeta of slides) {
+      const outer = document.createElement('div');
+      outer.className = 'pptx-slide-outer';
+
+      const canvas = document.createElement('div');
+      canvas.className = 'pptx-slide';
+      canvas.style.width = `${slideW}px`;
+      canvas.style.height = `${slideH}px`;
+
+      outer.appendChild(canvas);
+      viewportEl.appendChild(outer);
+      slots.push({ slideNum: slideMeta.index, outer, canvas });
+
+      await populateSlideCanvas(canvas, slideMeta);
+    }
+  }
+
+  const updateNotesPanel = () => {
+    const noteText = notesBySlide[String(currentSlide)];
+    if (showNotes && noteText) {
+      notesBar.hidden = false;
+      notesBar.innerHTML = '';
+      const heading = document.createElement('div');
+      heading.className = 'speaker-notes-title';
+      heading.textContent = t().speakerNotesHeading(t().slide, currentSlide);
+      const body = document.createElement('p');
+      body.className = 'speaker-notes-text';
+      body.textContent = noteText;
+      notesBar.append(heading, body);
+    } else {
+      notesBar.hidden = true;
+    }
+  };
+
+  const syncNavState = () => {
+    slideInput.value = String(currentSlide);
+    btnPrev.disabled = currentSlide <= 1;
+    btnNext.disabled = currentSlide >= totalSlides;
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    updateNotesPanel();
+  };
+
+  const applyZoom = (nextZoom: number) => {
+    zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom));
+    for (const slot of slots) {
+      slot.canvas.style.transform = `scale(${zoom})`;
+      slot.canvas.style.transformOrigin = 'top left';
+      slot.outer.style.width = `${Math.ceil(slideW * zoom)}px`;
+      slot.outer.style.height = `${Math.ceil(slideH * zoom)}px`;
+    }
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+  };
+
+  const fitSlideWidth = () => {
+    const availW = Math.max(240, viewportEl.clientWidth - 40);
+    applyZoom(availW / slideW);
+  };
+
+  const scrollToSlide = (slideNum: number, behavior: ScrollBehavior = 'smooth') => {
+    const clamped = Math.min(Math.max(1, slideNum), totalSlides);
+    currentSlide = clamped;
+    syncNavState();
+    slots[clamped - 1]?.outer.scrollIntoView({ behavior, block: 'start' });
+  };
+
+  const onScroll = () => {
+    const viewTop = viewportEl.getBoundingClientRect().top;
+    let activeSlide = 1;
+    for (const slot of slots) {
+      if (slot.outer.getBoundingClientRect().top - viewTop <= 140) {
+        activeSlide = slot.slideNum;
+      } else {
+        break;
+      }
+    }
+    if (activeSlide !== currentSlide) {
+      currentSlide = activeSlide;
+      syncNavState();
+    }
+  };
+
+  const onWheel = (event: WheelEvent) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.1 : 1 / 1.1;
+    applyZoom(zoom * factor);
+  };
+
+  viewportEl.addEventListener('scroll', onScroll, { passive: true });
+  viewportEl.addEventListener('wheel', onWheel, { passive: false });
+
+  btnPrev.addEventListener('click', () => scrollToSlide(currentSlide - 1));
+  btnNext.addEventListener('click', () => scrollToSlide(currentSlide + 1));
+  btnZoomOut.addEventListener('click', () => applyZoom(zoom / 1.15));
+  btnZoomIn.addEventListener('click', () => applyZoom(zoom * 1.15));
+  btnFit.addEventListener('click', () => fitSlideWidth());
   btnNotes.addEventListener('click', () => {
     showNotes = !showNotes;
     updateNotesPanel();
@@ -508,7 +543,7 @@ export async function mountPptxViewer(
   slideInput.addEventListener('change', () => {
     const parsed = Number.parseInt(slideInput.value, 10);
     if (Number.isFinite(parsed)) {
-      void renderSlide(parsed);
+      scrollToSlide(parsed);
     } else {
       slideInput.value = String(currentSlide);
     }
@@ -517,15 +552,21 @@ export async function mountPptxViewer(
   const onKeyDown = (event: KeyboardEvent) => {
     if (document.activeElement === slideInput) return;
     if (event.key === 'ArrowRight' || event.key === 'PageDown') {
-      if (currentSlide < totalSlides) void renderSlide(currentSlide + 1);
+      if (currentSlide < totalSlides) scrollToSlide(currentSlide + 1);
     } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
-      if (currentSlide > 1) void renderSlide(currentSlide - 1);
+      if (currentSlide > 1) scrollToSlide(currentSlide - 1);
     }
   };
   window.addEventListener('keydown', onKeyDown);
 
-  await renderSlide(currentSlide);
-  requestAnimationFrame(() => fitSlide());
+  syncNavState();
+  requestAnimationFrame(() => {
+    fitSlideWidth();
+    if (currentSlide > 1) {
+      scrollToSlide(currentSlide, 'auto');
+    }
+    onSelectionChange();
+  });
 
   return {
     getReferenceContext(): string {
@@ -540,6 +581,8 @@ export async function mountPptxViewer(
       return sel.toString().trim();
     },
     destroy(): void {
+      viewportEl.removeEventListener('scroll', onScroll);
+      viewportEl.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKeyDown);
     },
   };

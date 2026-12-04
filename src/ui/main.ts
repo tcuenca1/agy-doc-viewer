@@ -106,6 +106,8 @@ function showLoading(label: string, withProgress = false): {
 function showError(message: string): void {
   controlsEl.innerHTML = '';
   stageEl.innerHTML = '';
+  btnHome.hidden = false;
+
   const card = document.createElement('div');
   card.className = 'state-card';
 
@@ -119,7 +121,17 @@ function showError(message: string): void {
   detail.style.margin = '6px 0 0';
   detail.textContent = message;
 
-  box.append(title, detail);
+  const actions = document.createElement('div');
+  actions.style.marginTop = '12px';
+
+  const backBtn = document.createElement('button');
+  backBtn.type = 'button';
+  backBtn.className = 'action-btn';
+  backBtn.textContent = t().backToLauncher;
+  backBtn.addEventListener('click', () => void openLauncher());
+
+  actions.appendChild(backBtn);
+  box.append(title, detail, actions);
   card.appendChild(box);
   stageEl.appendChild(card);
 }

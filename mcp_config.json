@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "agy-doc-viewer": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/dist/server/index.cjs",
+        "--data-dir=${PLUGIN_DATA}"
+      ]
+    }
+  }
+}

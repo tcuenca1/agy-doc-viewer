@@ -1,0 +1,50 @@
+{
+  "name": "agy-doc-viewer",
+  "version": "0.2.0",
+  "description": "Local Antigravity plugin with an integrated SEP-1865 MCP App to preview PDF, DOCX, PPTX, and image files directly in the side pane, global view, or inline in chat.",
+  "license": "MIT",
+  "type": "module",
+  "author": "tcuenca1",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tcuenca1/agy-doc-viewer.git"
+  },
+  "keywords": [
+    "antigravity",
+    "mcp",
+    "mcp-app",
+    "sep-1865",
+    "pdf-viewer",
+    "docx-viewer",
+    "image-viewer",
+    "plugin"
+  ],
+  "scripts": {
+    "build": "npm run build:ui && npm run build:server",
+    "build:ui": "vite build",
+    "build:server": "esbuild src/server/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist/server/index.cjs",
+    "dev:ui": "vite build --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.9.0",
+    "sanitize-html": "^2.17.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.0",
+    "@types/node": "^22.15.0",
+    "@types/sanitize-html": "^2.16.0",
+    "docx-preview": "^0.4.1",
+    "esbuild": "^0.25.0",
+    "pdfjs-dist": "^5.2.133",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vite-plugin-singlefile": "^2.2.0",
+    "vitest": "^3.1.3"
+  }
+}

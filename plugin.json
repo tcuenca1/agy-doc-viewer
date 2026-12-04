@@ -1,0 +1,17 @@
+{
+  "name": "agy-doc-viewer",
+  "displayName": "Agy Doc Viewer",
+  "description": "Visualiza archivos locales PDF, DOCX (diseño de hojas tipo Word), presentaciones PPTX e imágenes directamente en el panel lateral, vista global o inline en el chat de Antigravity, con envío de contexto al agente.",
+  "version": "0.2.0",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "tcuenca1",
+    "url": "https://github.com/tcuenca1"
+  },
+  "repository": "https://github.com/tcuenca1/agy-doc-viewer",
+  "suggestedPrompts": [
+    "Abre este informe DOCX en el panel lateral del visor",
+    "Previsualiza mi presentación PPTX y ayúdame a revisar la diapositiva 3",
+    "Abre el PDF de arquitectura en Doc Viewer para enviarte fragmentos"
+  ]
+}

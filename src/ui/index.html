@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agy Doc Viewer</title>
+    <link rel="stylesheet" href="./styles/theme.css" />
+  </head>
+  <body>
+    <div id="app-root" class="app-shell">
+      <header class="topbar" id="topbar">
+        <div class="topbar-left">
+          <button
+            id="btn-home"
+            class="icon-btn"
+            type="button"
+            title="Documentos recientes y abrir archivo"
+            hidden
+          >
+            ←
+          </button>
+          <div class="doc-identity">
+            <span id="doc-badge" class="badge" hidden>DOC</span>
+            <span id="doc-title" class="doc-title">Agy Doc Viewer</span>
+            <span id="doc-meta" class="doc-meta"></span>
+          </div>
+        </div>
+        <div class="topbar-center" id="viewer-controls"></div>
+        <div class="topbar-right" id="agent-controls">
+          <button
+            id="btn-send-selection"
+            class="action-btn action-btn-primary"
+            type="button"
+            hidden
+            title="Adjuntar el texto seleccionado a tu próximo mensaje del chat"
+          >
+            Enviar selección
+          </button>
+          <button
+            id="btn-attach-ref"
+            class="action-btn"
+            type="button"
+            hidden
+            title="Adjuntar la referencia de la página, diapositiva o sección actual al próximo mensaje"
+          >
+            Adjuntar ref.
+          </button>
+          <button
+            id="btn-clear-context"
+            class="icon-btn"
+            type="button"
+            hidden
+            title="Quitar contexto adjunto del visor"
+          >
+            ✕
+          </button>
+        </div>
+      </header>
+
+      <main id="stage" class="stage" aria-live="polite">
+        <div class="state-card">
+          <div class="spinner" aria-hidden="true"></div>
+          <p class="muted">Conectando con Antigravity…</p>
+        </div>
+      </main>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    </div>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

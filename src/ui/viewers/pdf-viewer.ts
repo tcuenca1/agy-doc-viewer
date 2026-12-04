@@ -2,6 +2,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import * as pdfjsWorker from 'pdfjs-dist/build/pdf.worker.mjs';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { DocumentMeta } from '../../shared/types.js';
+import { t } from '../i18n.js';
 import type { ActiveViewerHandle } from './viewer-types.js';
 
 // Register bundled worker on globalThis so pdfjs-dist runs in-process without
@@ -28,8 +29,9 @@ export async function mountPdfViewer(
   stage.innerHTML = '';
   controls.innerHTML = '';
 
+  const s = t();
   const refLabel = extra.label ?? 'PDF';
-  const unitLabel = extra.unitLabel ?? 'Página';
+  const unitLabel = extra.unitLabel ?? s.page;
   const notesByPage = extra.notesByPage ?? {};
   const hasAnyNotes = Object.keys(notesByPage).length > 0;
   let showNotes = hasAnyNotes;
@@ -52,7 +54,7 @@ export async function mountPdfViewer(
   const btnPrev = document.createElement('button');
   btnPrev.type = 'button';
   btnPrev.textContent = '‹';
-  btnPrev.title = 'Anterior';
+  btnPrev.title = s.prev;
 
   const pageInput = document.createElement('input');
   pageInput.type = 'number';
@@ -60,7 +62,7 @@ export async function mountPdfViewer(
   pageInput.max = String(totalPages);
   pageInput.value = String(currentPage);
   pageInput.className = 'page-input';
-  pageInput.setAttribute('aria-label', 'Página actual');
+  pageInput.setAttribute('aria-label', s.page);
 
   const pageTotalLabel = document.createElement('span');
   pageTotalLabel.className = 'control-label';
@@ -69,7 +71,7 @@ export async function mountPdfViewer(
   const btnNext = document.createElement('button');
   btnNext.type = 'button';
   btnNext.textContent = '›';
-  btnNext.title = 'Siguiente';
+  btnNext.title = s.next;
 
   navGroup.append(btnPrev, pageInput, pageTotalLabel, btnNext);
 
@@ -79,7 +81,7 @@ export async function mountPdfViewer(
   const btnZoomOut = document.createElement('button');
   btnZoomOut.type = 'button';
   btnZoomOut.textContent = '−';
-  btnZoomOut.title = 'Alejar';
+  btnZoomOut.title = s.zoomOut;
 
   const zoomLabel = document.createElement('span');
   zoomLabel.className = 'control-label';
@@ -88,20 +90,20 @@ export async function mountPdfViewer(
   const btnZoomIn = document.createElement('button');
   btnZoomIn.type = 'button';
   btnZoomIn.textContent = '+';
-  btnZoomIn.title = 'Acercar';
+  btnZoomIn.title = s.zoomIn;
 
   const btnFitWidth = document.createElement('button');
   btnFitWidth.type = 'button';
-  btnFitWidth.textContent = 'Ajustar';
-  btnFitWidth.title = 'Ajustar al ancho';
+  btnFitWidth.textContent = s.fit;
+  btnFitWidth.title = s.fitWidth;
 
   zoomGroup.append(btnZoomOut, zoomLabel, btnZoomIn, btnFitWidth);
 
   if (hasAnyNotes) {
     const btnNotes = document.createElement('button');
     btnNotes.type = 'button';
-    btnNotes.textContent = 'Notas';
-    btnNotes.title = 'Mostrar u ocultar notas del orador';
+    btnNotes.textContent = s.notes;
+    btnNotes.title = s.notesTitle;
     btnNotes.addEventListener('click', () => {
       showNotes = !showNotes;
       updateNotesPanel();
@@ -142,7 +144,7 @@ export async function mountPdfViewer(
       notesBar.innerHTML = '';
       const heading = document.createElement('div');
       heading.className = 'speaker-notes-title';
-      heading.textContent = `Notas del orador — ${unitLabel} ${currentPage}`;
+      heading.textContent = t().speakerNotesHeading(unitLabel, currentPage);
       const body = document.createElement('p');
       body.className = 'speaker-notes-text';
       body.textContent = noteText;
@@ -254,7 +256,7 @@ export async function mountPdfViewer(
 
   return {
     getReferenceContext(): string {
-      return `Referencia ${refLabel}: "${doc.fileName}" — ${unitLabel} ${currentPage} de ${totalPages}\nRuta: ${doc.path}`;
+      return t().refPdf(refLabel, doc.fileName, unitLabel, currentPage, totalPages, doc.path);
     },
     getSelectedText(): string {
       const sel = window.getSelection();

@@ -9,15 +9,23 @@ import {
 } from '../shared/constants.js';
 import type {
   ChunkResponse,
+  DocxPrepareResponse,
   DocxResponse,
   OpenDocumentSuccessPayload,
   OpenLauncherPayload,
   PptxPrepareResponse,
   RecentDocumentsResponse,
+  UiPreferences,
 } from '../shared/types.js';
 import { readDocumentChunk } from './loaders/chunk-reader.js';
 import { convertDocxToHtml } from './loaders/docx-converter.js';
-import { getPptxCachePdfPath, preparePptx } from './loaders/pptx-converter.js';
+import {
+  getDocxCachePdfPath,
+  getPptxCachePdfPath,
+  prepareDocx,
+  preparePptx,
+} from './loaders/pptx-converter.js';
+import { PreferencesStore } from './loaders/preferences-store.js';
 import { RecentStore } from './loaders/recent-store.js';
 import { loadAppHtml } from './resources/ui-loader.js';
 import {
@@ -60,6 +68,7 @@ export function createDocViewerServer(options: DocViewerServerOptions = {}): Mcp
     maxFileBytes: options.maxFileBytes,
   });
   const recentStore = new RecentStore(options.dataDir);
+  const preferencesStore = new PreferencesStore(options.dataDir);
 
   const server = new McpServer(
     {
@@ -413,7 +422,152 @@ export function createDocViewerServer(options: DocViewerServerOptions = {}): Mcp
     },
   );
 
-  // 9. App-only tool: fetch recently opened documents
+  // 9. App-only tool: prepare DOCX (optional LibreOffice PDF cache for exact page breaks)
+  server.registerTool(
+    'app_prepare_docx',
+    {
+      title: 'Prepare DOCX Document (App Only)',
+      description:
+        'Checks if LibreOffice is available to render exact Word-like pages via cached PDF, otherwise uses native docx-preview.',
+      inputSchema: {
+        path: z.string().describe('Validated local .docx file path.'),
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    async (args) => {
+      try {
+        const doc = validator.validate(args.path);
+        if (doc.kind !== 'docx') {
+          throw new DocumentAccessError(
+            'UNSUPPORTED_EXTENSION',
+            `Expected a .docx file, received "${doc.extension}".`,
+          );
+        }
+        const prepared: DocxPrepareResponse = await prepareDocx(doc, options.dataDir);
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: `Prepared DOCX "${prepared.fileName}" in ${prepared.renderMode} mode.`,
+            },
+          ],
+          structuredContent: prepared,
+        };
+      } catch (error) {
+        return toToolError(error);
+      }
+    },
+  );
+
+  // 10. App-only tool: stream cached PDF generated from a validated DOCX
+  server.registerTool(
+    'app_read_docx_pdf_chunk',
+    {
+      title: 'Read Cached DOCX PDF Chunk (App Only)',
+      description:
+        'Streams Base64 chunks of the server-cached PDF rendered from a validated .docx file.',
+      inputSchema: {
+        path: z.string().describe('Validated local .docx file path.'),
+        offset: z.number().int().min(0).optional().default(0),
+        length: z
+          .number()
+          .int()
+          .min(1024)
+          .max(DEFAULT_CHUNK_BYTES)
+          .optional()
+          .default(DEFAULT_CHUNK_BYTES),
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    async (args) => {
+      try {
+        const doc = validator.validate(args.path);
+        if (doc.kind !== 'docx') {
+          throw new DocumentAccessError(
+            'UNSUPPORTED_EXTENSION',
+            `Expected a .docx file, received "${doc.extension}".`,
+          );
+        }
+        const cachedPdfPath = getDocxCachePdfPath(doc, options.dataDir);
+        const chunk: ChunkResponse = await readDocumentChunk(
+          {
+            ...doc,
+            path: cachedPdfPath,
+            extension: '.pdf',
+            kind: 'pdf',
+            mimeType: 'application/pdf',
+          },
+          { offset: args.offset, length: args.length },
+        );
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: `Read ${chunk.length} bytes of cached DOCX PDF at offset ${chunk.offset}/${chunk.totalBytes}.`,
+            },
+          ],
+          structuredContent: chunk,
+        };
+      } catch (error) {
+        return toToolError(error);
+      }
+    },
+  );
+
+  // 11. App-only tools: UI preferences (language ES/EN, default ES)
+  server.registerTool(
+    'app_get_preferences',
+    {
+      title: 'Get UI Preferences (App Only)',
+      description: 'Returns persisted viewer UI preferences (defaults to Spanish).',
+      inputSchema: {},
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    async () => {
+      const prefs: UiPreferences = await preferencesStore.get();
+      return {
+        content: [{ type: 'text' as const, text: `Language: ${prefs.language}` }],
+        structuredContent: prefs,
+      };
+    },
+  );
+
+  server.registerTool(
+    'app_set_preferences',
+    {
+      title: 'Set UI Preferences (App Only)',
+      description: 'Persists viewer UI language preference (es or en).',
+      inputSchema: {
+        language: z.enum(['es', 'en']),
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    async (args) => {
+      const prefs: UiPreferences = await preferencesStore.setLanguage(args.language);
+      return {
+        content: [{ type: 'text' as const, text: `Language updated to ${prefs.language}` }],
+        structuredContent: prefs,
+      };
+    },
+  );
+
+  // 12. App-only tool: fetch recently opened documents
   server.registerTool(
     'app_get_recent_documents',
     {

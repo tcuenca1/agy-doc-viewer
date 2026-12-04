@@ -4,8 +4,9 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
 import { APP_NAME, APP_VERSION } from '../shared/constants.js';
-import type { DocumentMeta, ViewerToolPayload } from '../shared/types.js';
+import type { DocumentMeta, UiLanguage, ViewerToolPayload } from '../shared/types.js';
 import { DocViewerMcpClient } from './bridge/mcp-client.js';
+import { getLanguage, setLanguage, t } from './i18n.js';
 import { mountDocxViewer } from './viewers/docx-viewer.js';
 import { mountImageViewer } from './viewers/image-viewer.js';
 import { renderLauncherView } from './viewers/launcher-view.js';
@@ -22,6 +23,7 @@ const btnHome = document.getElementById('btn-home') as HTMLButtonElement;
 const btnSendSelection = document.getElementById('btn-send-selection') as HTMLButtonElement;
 const btnAttachRef = document.getElementById('btn-attach-ref') as HTMLButtonElement;
 const btnClearContext = document.getElementById('btn-clear-context') as HTMLButtonElement;
+const btnLang = document.getElementById('btn-lang') as HTMLButtonElement;
 const toastEl = document.getElementById('toast')!;
 
 const app = new App({ name: APP_NAME, version: APP_VERSION }, {});
@@ -29,6 +31,8 @@ const client = new DocViewerMcpClient(app);
 
 let activeViewer: ActiveViewerHandle | null = null;
 let currentDocument: DocumentMeta | null = null;
+let lastPayload: ViewerToolPayload | null = null;
+let cachedSelectionText = '';
 let contextAttached = false;
 let loadSequence = 0;
 let toastTimer: number | undefined;
@@ -39,6 +43,18 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
+function applyToolbarLabels(): void {
+  const s = t();
+  btnHome.title = s.homeTitle;
+  btnSendSelection.title = s.sendSelectionTitle;
+  btnAttachRef.textContent = s.attachRef;
+  btnAttachRef.title = s.attachRefTitle;
+  btnClearContext.title = s.clearContextTitle;
+  btnLang.textContent = getLanguage().toUpperCase();
+  btnLang.title = s.langToggleTitle;
+  refreshContextButtons();
+}
+
 function showToast(message: string, isError = false): void {
   window.clearTimeout(toastTimer);
   toastEl.textContent = message;
@@ -46,7 +62,7 @@ function showToast(message: string, isError = false): void {
   toastEl.hidden = false;
   toastTimer = window.setTimeout(() => {
     toastEl.hidden = true;
-  }, 3000);
+  }, 3200);
 }
 
 function showLoading(label: string, withProgress = false): {
@@ -97,7 +113,7 @@ function showError(message: string): void {
   box.className = 'error-box';
 
   const title = document.createElement('strong');
-  title.textContent = 'No se pudo mostrar el documento';
+  title.textContent = t().errorTitle;
 
   const detail = document.createElement('p');
   detail.style.margin = '6px 0 0';
@@ -114,14 +130,25 @@ function clearActiveViewer(): void {
     activeViewer = null;
   }
   currentDocument = null;
+  cachedSelectionText = '';
 }
 
 function refreshContextButtons(): void {
   const canContext = client.canUpdateModelContext() && currentDocument !== null;
-  const selectedText = activeViewer?.getSelectedText() ?? '';
+  const liveSelected = activeViewer?.getSelectedText() ?? '';
+  if (liveSelected.length > 0) {
+    cachedSelectionText = liveSelected;
+  } else {
+    cachedSelectionText = '';
+  }
 
   btnAttachRef.hidden = !canContext;
-  btnSendSelection.hidden = !(canContext && selectedText.length > 0);
+  btnSendSelection.hidden = !(canContext && cachedSelectionText.length > 0);
+  if (cachedSelectionText.length > 0) {
+    btnSendSelection.textContent = `${t().sendSelection} (${cachedSelectionText.length})`;
+  } else {
+    btnSendSelection.textContent = t().sendSelection;
+  }
   btnClearContext.hidden = !(canContext && contextAttached);
 }
 
@@ -147,11 +174,16 @@ async function openLauncher(): Promise<void> {
   const seq = ++loadSequence;
   clearActiveViewer();
   setHeaderForLauncher();
-  showLoading('Cargando documentos recientes…');
+  showLoading(t().loadingRecent);
 
   try {
     const data = await client.getRecentDocuments();
     if (seq !== loadSequence) return;
+    lastPayload = {
+      mode: 'launcher',
+      recent: data.recent,
+      allowedRoots: data.allowedRoots,
+    };
     renderLauncherView(stageEl, controlsEl, {
       recent: data.recent,
       allowedRoots: data.allowedRoots,
@@ -165,7 +197,7 @@ async function openLauncher(): Promise<void> {
 
 async function openByPath(targetPath: string): Promise<void> {
   const seq = ++loadSequence;
-  showLoading(`Abriendo ${targetPath}…`);
+  showLoading(t().openingPath(targetPath));
   try {
     const payload = await client.openLocalPath(targetPath);
     if (seq !== loadSequence) return;
@@ -178,6 +210,7 @@ async function openByPath(targetPath: string): Promise<void> {
 
 async function renderPayload(payload: ViewerToolPayload): Promise<void> {
   const seq = ++loadSequence;
+  lastPayload = payload;
   clearActiveViewer();
 
   if (payload.mode === 'launcher') {
@@ -196,7 +229,36 @@ async function renderPayload(payload: ViewerToolPayload): Promise<void> {
 
   try {
     if (doc.kind === 'docx') {
-      const loader = showLoading(`Cargando "${doc.fileName}"…`, true);
+      showLoading(t().renderingWord(doc.fileName));
+      const prep = await client.prepareDocx(doc.path);
+      if (seq !== loadSequence) return;
+
+      if (prep.renderMode === 'pdf') {
+        const loader = showLoading(t().loadingFile(doc.fileName), true);
+        const { bytes } = await client.readDocxCachedPdf(doc.path, (loaded, total) => {
+          if (seq === loadSequence) {
+            loader.setProgress(loaded, total);
+          }
+        });
+        if (seq !== loadSequence) return;
+
+        showLoading(t().renderingWord(doc.fileName));
+        activeViewer = await mountPdfViewer(
+          stageEl,
+          controlsEl,
+          doc,
+          bytes,
+          refreshContextButtons,
+          {
+            label: 'DOCX',
+            unitLabel: t().page,
+          },
+        );
+        refreshContextButtons();
+        return;
+      }
+
+      const loader = showLoading(t().loadingFile(doc.fileName), true);
       const { bytes } = await client.readBinaryDocument(doc.path, (loaded, total) => {
         if (seq === loadSequence) {
           loader.setProgress(loaded, total);
@@ -204,7 +266,7 @@ async function renderPayload(payload: ViewerToolPayload): Promise<void> {
       });
       if (seq !== loadSequence) return;
 
-      showLoading(`Renderizando hojas de "${doc.fileName}"…`);
+      showLoading(t().renderingWord(doc.fileName));
       activeViewer = await mountDocxViewer(stageEl, controlsEl, {
         doc,
         bytes,
@@ -216,12 +278,12 @@ async function renderPayload(payload: ViewerToolPayload): Promise<void> {
     }
 
     if (doc.kind === 'pptx') {
-      showLoading(`Preparando presentación "${doc.fileName}"…`);
+      showLoading(t().preparingDeck(doc.fileName));
       const prep = await client.preparePptx(doc.path);
       if (seq !== loadSequence) return;
 
       if (prep.renderMode === 'pdf') {
-        const loader = showLoading(`Cargando diapositivas en alta fidelidad…`, true);
+        const loader = showLoading(t().loadingSlidesHiFi, true);
         const { bytes } = await client.readPptxCachedPdf(doc.path, (loaded, total) => {
           if (seq === loadSequence) {
             loader.setProgress(loaded, total);
@@ -229,7 +291,7 @@ async function renderPayload(payload: ViewerToolPayload): Promise<void> {
         });
         if (seq !== loadSequence) return;
 
-        showLoading(`Renderizando diapositivas de "${doc.fileName}"…`);
+        showLoading(t().renderingSlides(doc.fileName));
         activeViewer = await mountPdfViewer(
           stageEl,
           controlsEl,
@@ -238,7 +300,7 @@ async function renderPayload(payload: ViewerToolPayload): Promise<void> {
           refreshContextButtons,
           {
             label: 'PPTX',
-            unitLabel: 'Diapositiva',
+            unitLabel: t().slide,
             notesByPage: prep.notesBySlide,
           },
         );
@@ -246,7 +308,7 @@ async function renderPayload(payload: ViewerToolPayload): Promise<void> {
         return;
       }
 
-      const loader = showLoading(`Cargando "${doc.fileName}"…`, true);
+      const loader = showLoading(t().loadingFile(doc.fileName), true);
       const { bytes } = await client.readBinaryDocument(doc.path, (loaded, total) => {
         if (seq === loadSequence) {
           loader.setProgress(loaded, total);
@@ -254,7 +316,7 @@ async function renderPayload(payload: ViewerToolPayload): Promise<void> {
       });
       if (seq !== loadSequence) return;
 
-      showLoading(`Renderizando diapositivas de "${doc.fileName}"…`);
+      showLoading(t().renderingSlides(doc.fileName));
       activeViewer = await mountPptxViewer(
         stageEl,
         controlsEl,
@@ -267,7 +329,7 @@ async function renderPayload(payload: ViewerToolPayload): Promise<void> {
       return;
     }
 
-    const loader = showLoading(`Cargando "${doc.fileName}"…`, true);
+    const loader = showLoading(t().loadingFile(doc.fileName), true);
     const { bytes, mimeType } = await client.readBinaryDocument(doc.path, (loaded, total) => {
       if (seq === loadSequence) {
         loader.setProgress(loaded, total);
@@ -282,7 +344,7 @@ async function renderPayload(payload: ViewerToolPayload): Promise<void> {
     }
 
     if (doc.kind === 'pdf') {
-      showLoading(`Renderizando PDF "${doc.fileName}"…`);
+      showLoading(t().renderingPdf(doc.fileName));
       activeViewer = await mountPdfViewer(
         stageEl,
         controlsEl,
@@ -301,21 +363,26 @@ async function renderPayload(payload: ViewerToolPayload): Promise<void> {
 // Toolbar actions
 btnHome.addEventListener('click', () => void openLauncher());
 
+// Prevent mousedown on context buttons from stealing focus & clearing window.getSelection()!
+btnSendSelection.addEventListener('mousedown', (event) => {
+  event.preventDefault();
+});
+
 btnSendSelection.addEventListener('click', async () => {
   if (!activeViewer || !currentDocument) return;
-  const selected = activeViewer.getSelectedText();
+  const selected = activeViewer.getSelectedText() || cachedSelectionText;
   if (!selected) return;
 
   const ref = activeViewer.getReferenceContext();
-  const payload = `${ref}\n\nFragmento seleccionado:\n"""\n${selected}\n"""`;
+  const payload = `${ref}\n\n${t().excerptLabel}\n"""\n${selected}\n"""`;
 
   try {
     await client.attachContext(payload);
     contextAttached = true;
     refreshContextButtons();
-    showToast('Texto seleccionado adjuntado a tu próximo mensaje');
+    showToast(t().selectionAttached(selected.length));
   } catch (error) {
-    showToast(error instanceof Error ? error.message : 'No se pudo adjuntar el contexto', true);
+    showToast(error instanceof Error ? error.message : t().attachFailed, true);
   }
 });
 
@@ -327,9 +394,9 @@ btnAttachRef.addEventListener('click', async () => {
     await client.attachContext(ref);
     contextAttached = true;
     refreshContextButtons();
-    showToast('Referencia del documento adjuntada a tu próximo mensaje');
+    showToast(t().refAttached);
   } catch (error) {
-    showToast(error instanceof Error ? error.message : 'No se pudo adjuntar el contexto', true);
+    showToast(error instanceof Error ? error.message : t().attachFailed, true);
   }
 });
 
@@ -338,26 +405,36 @@ btnClearContext.addEventListener('click', async () => {
     await client.clearContext();
     contextAttached = false;
     refreshContextButtons();
-    showToast('Contexto adjunto eliminado');
+    showToast(t().contextCleared);
   } catch (error) {
-    showToast(error instanceof Error ? error.message : 'No se pudo quitar el contexto', true);
+    showToast(error instanceof Error ? error.message : t().clearFailed, true);
   }
 });
 
-document.addEventListener('selectionchange', () => {
-  refreshContextButtons();
+btnLang.addEventListener('click', async () => {
+  const next: UiLanguage = getLanguage() === 'es' ? 'en' : 'es';
+  setLanguage(next);
+  applyToolbarLabels();
+  void client.setLanguagePreference(next);
+  if (lastPayload) {
+    await renderPayload(lastPayload);
+  }
 });
+
+document.addEventListener('selectionchange', () => refreshContextButtons());
+stageEl.addEventListener('mouseup', () => refreshContextButtons());
+stageEl.addEventListener('keyup', () => refreshContextButtons());
 
 // Register MCP App handlers BEFORE connect() so no initial notification is missed.
 app.ontoolinput = ({ arguments: args }) => {
   const pathArg = typeof args?.path === 'string' ? args.path : '';
-  showLoading(pathArg ? `Abriendo ${pathArg}…` : 'Abriendo Doc Viewer…');
+  showLoading(pathArg ? t().openingPath(pathArg) : t().connecting);
 };
 
 app.ontoolresult = (result) => {
   if (result.isError) {
     const text = result.content?.find((item) => item.type === 'text' && 'text' in item)?.text;
-    showError(text ?? 'La herramienta devolvió un error.');
+    showError(text ?? t().toolErrorFallback);
     return;
   }
 
@@ -369,7 +446,7 @@ app.ontoolresult = (result) => {
 };
 
 app.ontoolcancelled = () => {
-  showError('La carga del documento fue cancelada.');
+  showError(t().cancelled);
 };
 
 app.onhostcontextchanged = (ctx) => {
@@ -382,6 +459,9 @@ app.onhostcontextchanged = (ctx) => {
 };
 
 async function bootstrap(): Promise<void> {
+  setLanguage('es');
+  applyToolbarLabels();
+
   await app.connect();
   const ctx = app.getHostContext();
   if (ctx?.theme) {
@@ -390,7 +470,17 @@ async function bootstrap(): Promise<void> {
   if (ctx?.styles?.variables) {
     applyHostStyleVariables(ctx.styles.variables);
   }
-  refreshContextButtons();
+
+  const prefs = await client.getPreferences();
+  if (prefs.language !== getLanguage()) {
+    setLanguage(prefs.language);
+    applyToolbarLabels();
+    if (lastPayload) {
+      await renderPayload(lastPayload);
+    }
+  } else {
+    refreshContextButtons();
+  }
 }
 
 void bootstrap();

@@ -77,8 +77,12 @@ describe('Agy Doc Viewer MCP Server (SEP-1865)', () => {
     for (const appToolName of [
       'app_read_document_chunk',
       'app_read_docx',
+      'app_prepare_docx',
+      'app_read_docx_pdf_chunk',
       'app_prepare_pptx',
       'app_read_pptx_pdf_chunk',
+      'app_get_preferences',
+      'app_set_preferences',
       'app_open_local_path',
       'app_get_recent_documents',
     ]) {
@@ -123,5 +127,27 @@ describe('Agy Doc Viewer MCP Server (SEP-1865)', () => {
     const chunkPayload = chunkRes.structuredContent as ChunkResponse;
     expect(chunkPayload.hasMore).toBe(false);
     expect(Buffer.from(chunkPayload.chunkBase64, 'base64').equals(pngBytes)).toBe(true);
+  });
+
+  it('defaults UI language preference to Spanish and persists changes', async () => {
+    const initial = await client.callTool({
+      name: 'app_get_preferences',
+      arguments: {},
+    });
+    expect(initial.isError).toBeFalsy();
+    expect(initial.structuredContent).toEqual({ language: 'es' });
+
+    const updated = await client.callTool({
+      name: 'app_set_preferences',
+      arguments: { language: 'en' },
+    });
+    expect(updated.isError).toBeFalsy();
+    expect(updated.structuredContent).toEqual({ language: 'en' });
+
+    const reread = await client.callTool({
+      name: 'app_get_preferences',
+      arguments: {},
+    });
+    expect(reread.structuredContent).toEqual({ language: 'en' });
   });
 });

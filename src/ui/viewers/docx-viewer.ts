@@ -1,9 +1,11 @@
 import { renderAsync } from 'docx-preview';
 import type { DocumentMeta, DocxResponse } from '../../shared/types.js';
+import { t } from '../i18n.js';
 import type { ActiveViewerHandle } from './viewer-types.js';
 
 const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 2.5;
+const FALLBACK_PAGE_HEIGHT_PX = 1056; // US Letter (11in @ 96dpi)
 
 export interface MountDocxViewerOptions {
   doc: DocumentMeta;
@@ -21,12 +23,15 @@ export async function mountDocxViewer(
   stage.innerHTML = '';
   controls.innerHTML = '';
 
+  const s = t();
   let mode: 'page' | 'reader' = 'page';
   let zoom = 1;
   let currentPage = 1;
   let totalPages = 1;
+  let estimatedPageHeight = FALLBACK_PAGE_HEIGHT_PX;
+  let usingEstimatedPagination = false;
   let readerFontSize = 14;
-  let activeHeadingText = 'Inicio del documento';
+  let activeHeadingText = s.topOfDoc;
   let readerLoaded = false;
   let readerData: DocxResponse | null = null;
   let tocVisible = true;
@@ -37,13 +42,13 @@ export async function mountDocxViewer(
 
   const btnPageMode = document.createElement('button');
   btnPageMode.type = 'button';
-  btnPageMode.textContent = 'Página';
-  btnPageMode.title = 'Vista de hojas tipo Word (márgenes, interlineado y dimensiones)';
+  btnPageMode.textContent = s.modePage;
+  btnPageMode.title = s.modePageTitle;
 
   const btnReaderMode = document.createElement('button');
   btnReaderMode.type = 'button';
-  btnReaderMode.textContent = 'Lectura';
-  btnReaderMode.title = 'Modo lectura adaptado al tema con índice de secciones';
+  btnReaderMode.textContent = s.modeReader;
+  btnReaderMode.title = s.modeReaderTitle;
 
   modeGroup.append(btnPageMode, btnReaderMode);
 
@@ -58,7 +63,7 @@ export async function mountDocxViewer(
   const btnZoomOut = document.createElement('button');
   btnZoomOut.type = 'button';
   btnZoomOut.textContent = '−';
-  btnZoomOut.title = 'Alejar';
+  btnZoomOut.title = s.zoomOut;
 
   const zoomLabel = document.createElement('span');
   zoomLabel.className = 'control-label';
@@ -67,12 +72,12 @@ export async function mountDocxViewer(
   const btnZoomIn = document.createElement('button');
   btnZoomIn.type = 'button';
   btnZoomIn.textContent = '+';
-  btnZoomIn.title = 'Acercar';
+  btnZoomIn.title = s.zoomIn;
 
   const btnFitWidth = document.createElement('button');
   btnFitWidth.type = 'button';
-  btnFitWidth.textContent = 'Ajustar';
-  btnFitWidth.title = 'Ajustar al ancho';
+  btnFitWidth.textContent = s.fit;
+  btnFitWidth.title = s.fitWidth;
 
   zoomGroup.append(pageBadge, btnZoomOut, zoomLabel, btnZoomIn, btnFitWidth);
 
@@ -83,13 +88,13 @@ export async function mountDocxViewer(
 
   const btnToc = document.createElement('button');
   btnToc.type = 'button';
-  btnToc.textContent = 'Índice';
-  btnToc.title = 'Mostrar u ocultar índice';
+  btnToc.textContent = s.outline;
+  btnToc.title = s.outlineTitle;
 
   const btnFontDown = document.createElement('button');
   btnFontDown.type = 'button';
   btnFontDown.textContent = 'A−';
-  btnFontDown.title = 'Reducir tamaño de fuente';
+  btnFontDown.title = s.fontDown;
 
   const fontLabel = document.createElement('span');
   fontLabel.className = 'control-label';
@@ -98,7 +103,7 @@ export async function mountDocxViewer(
   const btnFontUp = document.createElement('button');
   btnFontUp.type = 'button';
   btnFontUp.textContent = 'A+';
-  btnFontUp.title = 'Aumentar tamaño de fuente';
+  btnFontUp.title = s.fontUp;
 
   readerGroup.append(btnToc, btnFontDown, fontLabel, btnFontUp);
   controls.append(modeGroup, zoomGroup, readerGroup);
@@ -137,7 +142,7 @@ export async function mountDocxViewer(
 
   stage.append(pageScroll, readerLayout);
 
-  // Render DOCX with real Word page dimensions, margins, spacing, headers & footers
+  // Render DOCX with Word page dimensions, margins, spacing, headers & footers
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const blob = new Blob([copy], { type: doc.mimeType });
@@ -159,14 +164,72 @@ export async function mountDocxViewer(
   const getPageSections = (): HTMLElement[] =>
     Array.from(pageBody.querySelectorAll<HTMLElement>('section.docx-word'));
 
+  /**
+   * When a DOCX was generated without explicit <w:lastRenderedPageBreak/> markers,
+   * docx-preview outputs one tall section. Add subtle visual page-break guides
+   * every standard page height so users can see page boundaries clearly.
+   */
+  const applyVisualPageDividers = () => {
+    const sections = getPageSections();
+    if (sections.length !== 1) {
+      usingEstimatedPagination = false;
+      return;
+    }
+
+    const section = sections[0];
+    const computedMinH = Number.parseFloat(getComputedStyle(section).minHeight);
+    estimatedPageHeight =
+      Number.isFinite(computedMinH) && computedMinH >= 600
+        ? computedMinH
+        : FALLBACK_PAGE_HEIGHT_PX;
+
+    const totalH = section.scrollHeight;
+    if (totalH <= estimatedPageHeight * 1.08) {
+      usingEstimatedPagination = false;
+      return;
+    }
+
+    usingEstimatedPagination = true;
+    totalPages = Math.max(1, Math.ceil(totalH / estimatedPageHeight));
+
+    // Remove previous dividers if re-evaluating
+    section.querySelectorAll('.docx-page-divider').forEach((el) => el.remove());
+
+    for (let pageIdx = 2; pageIdx <= totalPages; pageIdx += 1) {
+      const divider = document.createElement('div');
+      divider.className = 'docx-page-divider';
+      divider.style.top = `${Math.round((pageIdx - 1) * estimatedPageHeight)}px`;
+
+      const label = document.createElement('span');
+      label.textContent = t().pageBreakMarker(pageIdx);
+      divider.appendChild(label);
+      section.appendChild(divider);
+    }
+  };
+
   const updatePageCounter = () => {
     const sections = getPageSections();
-    totalPages = Math.max(1, sections.length);
     if (sections.length === 0) {
+      totalPages = 1;
       currentPage = 1;
       pageBadge.textContent = 'P. 1/1';
       return;
     }
+
+    if (usingEstimatedPagination && sections.length === 1) {
+      const sectionRect = sections[0].getBoundingClientRect();
+      const viewTop = pageScroll.getBoundingClientRect().top;
+      const scrolledIntoSection = Math.max(0, viewTop - sectionRect.top + 80);
+      const scaledPageHeight = estimatedPageHeight * zoom;
+      currentPage = Math.min(
+        totalPages,
+        Math.max(1, Math.floor(scrolledIntoSection / Math.max(1, scaledPageHeight)) + 1),
+      );
+      pageBadge.textContent = `P. ${currentPage}/${totalPages}`;
+      return;
+    }
+
+    totalPages = Math.max(1, sections.length);
     const viewTop = pageScroll.getBoundingClientRect().top;
     let activeIdx = 0;
     for (let i = 0; i < sections.length; i += 1) {
@@ -193,7 +256,7 @@ export async function mountDocxViewer(
 
   const fitPageWidth = () => {
     const firstPage = pageBody.querySelector<HTMLElement>('section.docx-word');
-    const pageWidth = firstPage?.offsetWidth || 794; // ~A4 at 96dpi
+    const pageWidth = firstPage?.offsetWidth || 794;
     const availWidth = Math.max(260, pageScroll.clientWidth - 40);
     zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, availWidth / pageWidth));
     applyZoom();
@@ -222,7 +285,7 @@ export async function mountDocxViewer(
   const ensureReaderLoaded = async () => {
     if (readerLoaded) return;
     readerLoaded = true;
-    article.innerHTML = '<p class="muted">Cargando modo lectura adaptado al tema…</p>';
+    article.innerHTML = `<p class="muted">${t().loadingReader}</p>`;
     readerData = await loadReaderFallback();
 
     toc.innerHTML = '';
@@ -230,7 +293,7 @@ export async function mountDocxViewer(
 
     const tocTitle = document.createElement('p');
     tocTitle.className = 'docx-toc-title';
-    tocTitle.textContent = 'Secciones';
+    tocTitle.textContent = t().sections;
     toc.appendChild(tocTitle);
 
     for (const heading of readerData.headings) {
@@ -255,7 +318,7 @@ export async function mountDocxViewer(
 
     article.style.setProperty('--docx-font-size', `${readerFontSize}px`);
     article.innerHTML =
-      readerData.html || '<p class="muted">Este documento DOCX parece estar vacío.</p>';
+      readerData.html || `<p class="muted">${t().emptyDocx}</p>`;
 
     headingElements = Array.from(
       article.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]'),
@@ -327,8 +390,8 @@ export async function mountDocxViewer(
   });
 
   updateModeButtons();
-  updatePageCounter();
   requestAnimationFrame(() => {
+    applyVisualPageDividers();
     fitPageWidth();
     updatePageCounter();
   });
@@ -336,9 +399,9 @@ export async function mountDocxViewer(
   return {
     getReferenceContext(): string {
       if (mode === 'reader') {
-        return `Referencia DOCX: "${doc.fileName}" — Sección: "${activeHeadingText}"\nRuta: ${doc.path}`;
+        return t().refDocxSection(doc.fileName, activeHeadingText, doc.path);
       }
-      return `Referencia DOCX: "${doc.fileName}" — Página ${currentPage} de ${totalPages}\nRuta: ${doc.path}`;
+      return t().refDocxPage(doc.fileName, currentPage, totalPages, doc.path);
     },
     getSelectedText(): string {
       const sel = window.getSelection();

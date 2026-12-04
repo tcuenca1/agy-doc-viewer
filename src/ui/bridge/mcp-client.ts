@@ -2,9 +2,12 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 import { DEFAULT_CHUNK_BYTES } from '../../shared/constants.js';
 import type {
   ChunkResponse,
+  DocxPrepareResponse,
   DocxResponse,
   PptxPrepareResponse,
   RecentDocumentsResponse,
+  UiLanguage,
+  UiPreferences,
   ViewerToolPayload,
 } from '../../shared/types.js';
 
@@ -55,6 +58,54 @@ export class DocViewerMcpClient {
     return result.structuredContent as unknown as RecentDocumentsResponse;
   }
 
+  async getPreferences(): Promise<UiPreferences> {
+    try {
+      const result = await this.app.callServerTool({
+        name: 'app_get_preferences',
+        arguments: {},
+      });
+      if (!result.isError && result.structuredContent) {
+        return result.structuredContent as unknown as UiPreferences;
+      }
+    } catch {
+      // Fallback to Spanish default.
+    }
+    return { language: 'es' };
+  }
+
+  async setLanguagePreference(language: UiLanguage): Promise<UiPreferences> {
+    try {
+      const result = await this.app.callServerTool({
+        name: 'app_set_preferences',
+        arguments: { language },
+      });
+      if (!result.isError && result.structuredContent) {
+        return result.structuredContent as unknown as UiPreferences;
+      }
+    } catch {
+      // Non-fatal.
+    }
+    return { language };
+  }
+
+  async prepareDocx(path: string): Promise<DocxPrepareResponse> {
+    const result = await this.app.callServerTool({
+      name: 'app_prepare_docx',
+      arguments: { path },
+    });
+    if (result.isError || !result.structuredContent) {
+      throw new Error(extractErrorMessage(result));
+    }
+    return result.structuredContent as unknown as DocxPrepareResponse;
+  }
+
+  async readDocxCachedPdf(
+    path: string,
+    onProgress?: (loadedBytes: number, totalBytes: number) => void,
+  ): Promise<{ bytes: Uint8Array; mimeType: string }> {
+    return this.streamBinaryTool('app_read_docx_pdf_chunk', path, onProgress);
+  }
+
   async readDocx(path: string): Promise<DocxResponse> {
     const result = await this.app.callServerTool({
       name: 'app_read_docx',
@@ -96,7 +147,7 @@ export class DocViewerMcpClient {
   }
 
   private async streamBinaryTool(
-    toolName: 'app_read_document_chunk' | 'app_read_pptx_pdf_chunk',
+    toolName: 'app_read_document_chunk' | 'app_read_pptx_pdf_chunk' | 'app_read_docx_pdf_chunk',
     path: string,
     onProgress?: (loadedBytes: number, totalBytes: number) => void,
   ): Promise<{ bytes: Uint8Array; mimeType: string }> {

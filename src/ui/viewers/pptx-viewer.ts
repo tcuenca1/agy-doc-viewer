@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import type { DocumentMeta } from '../../shared/types.js';
+import { t } from '../i18n.js';
 import type { ActiveViewerHandle } from './viewer-types.js';
 
 const EMU_PER_PX = 9525; // 914400 EMU/inch / 96 px/inch
@@ -187,13 +188,14 @@ export async function mountPptxViewer(
   let showNotes = Object.keys(notesBySlide).length > 0;
 
   // --- Controls ---
+  const s = t();
   const navGroup = document.createElement('div');
   navGroup.className = 'control-group';
 
   const btnPrev = document.createElement('button');
   btnPrev.type = 'button';
   btnPrev.textContent = '‹';
-  btnPrev.title = 'Diapositiva anterior';
+  btnPrev.title = s.prev;
 
   const slideInput = document.createElement('input');
   slideInput.type = 'number';
@@ -201,7 +203,7 @@ export async function mountPptxViewer(
   slideInput.max = String(totalSlides);
   slideInput.value = String(currentSlide);
   slideInput.className = 'page-input';
-  slideInput.setAttribute('aria-label', 'Diapositiva actual');
+  slideInput.setAttribute('aria-label', s.slide);
 
   const slideTotalLabel = document.createElement('span');
   slideTotalLabel.className = 'control-label';
@@ -210,7 +212,7 @@ export async function mountPptxViewer(
   const btnNext = document.createElement('button');
   btnNext.type = 'button';
   btnNext.textContent = '›';
-  btnNext.title = 'Siguiente diapositiva';
+  btnNext.title = s.next;
 
   navGroup.append(btnPrev, slideInput, slideTotalLabel, btnNext);
 
@@ -220,7 +222,7 @@ export async function mountPptxViewer(
   const btnZoomOut = document.createElement('button');
   btnZoomOut.type = 'button';
   btnZoomOut.textContent = '−';
-  btnZoomOut.title = 'Alejar';
+  btnZoomOut.title = s.zoomOut;
 
   const zoomLabel = document.createElement('span');
   zoomLabel.className = 'control-label';
@@ -229,17 +231,17 @@ export async function mountPptxViewer(
   const btnZoomIn = document.createElement('button');
   btnZoomIn.type = 'button';
   btnZoomIn.textContent = '+';
-  btnZoomIn.title = 'Acercar';
+  btnZoomIn.title = s.zoomIn;
 
   const btnFit = document.createElement('button');
   btnFit.type = 'button';
-  btnFit.textContent = 'Ajustar';
-  btnFit.title = 'Ajustar diapositiva a pantalla';
+  btnFit.textContent = s.fit;
+  btnFit.title = s.fitViewport;
 
   const btnNotes = document.createElement('button');
   btnNotes.type = 'button';
-  btnNotes.textContent = 'Notas';
-  btnNotes.title = 'Mostrar u ocultar notas del orador';
+  btnNotes.textContent = s.notes;
+  btnNotes.title = s.notesTitle;
   btnNotes.disabled = Object.keys(notesBySlide).length === 0;
 
   zoomGroup.append(btnZoomOut, zoomLabel, btnZoomIn, btnFit, btnNotes);
@@ -292,7 +294,7 @@ export async function mountPptxViewer(
       notesBar.innerHTML = '';
       const heading = document.createElement('div');
       heading.className = 'speaker-notes-title';
-      heading.textContent = `Notas del orador — Diapositiva ${currentSlide}`;
+      heading.textContent = t().speakerNotesHeading(t().slide, currentSlide);
       const body = document.createElement('p');
       body.className = 'speaker-notes-text';
       body.textContent = noteText;
@@ -313,7 +315,7 @@ export async function mountPptxViewer(
 
     const slideMeta = slides[currentSlide - 1];
     if (!slideMeta) {
-      slideCanvas.innerHTML = '<div class="pptx-empty">No se encontraron diapositivas en esta presentación.</div>';
+      slideCanvas.innerHTML = `<div class="pptx-empty">${t().emptyPptx}</div>`;
       updateNotesPanel();
       return;
     }
@@ -527,7 +529,7 @@ export async function mountPptxViewer(
 
   return {
     getReferenceContext(): string {
-      return `Referencia PPTX: "${doc.fileName}" — Diapositiva ${currentSlide} de ${totalSlides}\nRuta: ${doc.path}`;
+      return t().refPptx(doc.fileName, currentSlide, totalSlides, doc.path);
     },
     getSelectedText(): string {
       const sel = window.getSelection();

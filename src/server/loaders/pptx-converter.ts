@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import JSZip from 'jszip';
-import type { DocumentMeta, PptxPrepareResponse } from '../../shared/types.js';
+import type { DocumentMeta, DocxPrepareResponse, PptxPrepareResponse } from '../../shared/types.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -44,16 +44,68 @@ export function findLibreOfficeBinary(): string | null {
   return null;
 }
 
-export function getPptxCachePdfPath(doc: DocumentMeta, dataDir?: string): string {
+export function getOfficeCachePdfPath(
+  doc: DocumentMeta,
+  subdir: 'pptx-pdf' | 'docx-pdf',
+  dataDir?: string,
+): string {
   const baseDir = dataDir
-    ? path.join(dataDir, 'cache', 'pptx-pdf')
-    : path.join(os.tmpdir(), 'agy-doc-viewer-cache', 'pptx-pdf');
+    ? path.join(dataDir, 'cache', subdir)
+    : path.join(os.tmpdir(), 'agy-doc-viewer-cache', subdir);
   const hash = crypto
     .createHash('sha256')
     .update(`${doc.path}|${doc.sizeBytes}|${doc.modifiedAt}`)
     .digest('hex')
     .slice(0, 24);
   return path.join(baseDir, `${hash}.pdf`);
+}
+
+export function getPptxCachePdfPath(doc: DocumentMeta, dataDir?: string): string {
+  return getOfficeCachePdfPath(doc, 'pptx-pdf', dataDir);
+}
+
+export function getDocxCachePdfPath(doc: DocumentMeta, dataDir?: string): string {
+  return getOfficeCachePdfPath(doc, 'docx-pdf', dataDir);
+}
+
+async function convertOfficeToCachedPdf(
+  doc: DocumentMeta,
+  targetPdf: string,
+  disableLibreOffice = false,
+): Promise<boolean> {
+  const soffice = disableLibreOffice ? null : findLibreOfficeBinary();
+  if (!soffice) {
+    return false;
+  }
+  if (fs.existsSync(targetPdf)) {
+    return true;
+  }
+
+  try {
+    const outDir = path.dirname(targetPdf);
+    await fsp.mkdir(outDir, { recursive: true });
+    const tempOutDir = await fsp.mkdtemp(path.join(outDir, 'conv-'));
+    try {
+      await execFileAsync(
+        soffice,
+        ['--headless', '--convert-to', 'pdf', '--outdir', tempOutDir, doc.path],
+        { timeout: 30_000 },
+      );
+
+      const generatedFiles = await fsp.readdir(tempOutDir);
+      const pdfFile = generatedFiles.find((f) => f.toLowerCase().endsWith('.pdf'));
+      if (pdfFile) {
+        await fsp.rename(path.join(tempOutDir, pdfFile), targetPdf);
+        return true;
+      }
+    } finally {
+      await fsp.rm(tempOutDir, { recursive: true, force: true });
+    }
+  } catch {
+    // Graceful fallback to native client renderer.
+  }
+
+  return false;
 }
 
 function decodeXmlEntities(text: string): string {
@@ -120,60 +172,34 @@ export async function preparePptx(
   disableLibreOffice = false,
 ): Promise<PptxPrepareResponse> {
   const notesBySlide = await extractPptxSpeakerNotes(doc.path);
-  const soffice = disableLibreOffice ? null : findLibreOfficeBinary();
-
-  if (!soffice) {
-    return {
-      path: doc.path,
-      fileName: doc.fileName,
-      renderMode: 'native',
-      notesBySlide,
-    };
-  }
-
   const targetPdf = getPptxCachePdfPath(doc, dataDir);
-  if (fs.existsSync(targetPdf)) {
-    return {
-      path: doc.path,
-      fileName: doc.fileName,
-      renderMode: 'pdf',
-      notesBySlide,
-    };
-  }
-
-  try {
-    const outDir = path.dirname(targetPdf);
-    await fsp.mkdir(outDir, { recursive: true });
-    const tempOutDir = await fsp.mkdtemp(path.join(outDir, 'conv-'));
-    try {
-      await execFileAsync(
-        soffice,
-        ['--headless', '--convert-to', 'pdf', '--outdir', tempOutDir, doc.path],
-        { timeout: 30_000 },
-      );
-
-      const generatedFiles = await fsp.readdir(tempOutDir);
-      const pdfFile = generatedFiles.find((f) => f.toLowerCase().endsWith('.pdf'));
-      if (pdfFile) {
-        await fsp.rename(path.join(tempOutDir, pdfFile), targetPdf);
-        return {
-          path: doc.path,
-          fileName: doc.fileName,
-          renderMode: 'pdf',
-          notesBySlide,
-        };
-      }
-    } finally {
-      await fsp.rm(tempOutDir, { recursive: true, force: true });
-    }
-  } catch {
-    // Fall back gracefully to native OOXML slide rendering.
-  }
+  const converted = await convertOfficeToCachedPdf(doc, targetPdf, disableLibreOffice);
 
   return {
     path: doc.path,
     fileName: doc.fileName,
-    renderMode: 'native',
+    renderMode: converted ? 'pdf' : 'native',
     notesBySlide,
+  };
+}
+
+/**
+ * Hybrid DOCX preparation:
+ * - If LibreOffice (soffice) is installed, converts the DOCX to a cached PDF for
+ *   exact Word-like page breaks, headers, footers, and margins.
+ * - Otherwise returns renderMode: 'native' so the UI renders with docx-preview + visual page breaks.
+ */
+export async function prepareDocx(
+  doc: DocumentMeta,
+  dataDir?: string,
+  disableLibreOffice = false,
+): Promise<DocxPrepareResponse> {
+  const targetPdf = getDocxCachePdfPath(doc, dataDir);
+  const converted = await convertOfficeToCachedPdf(doc, targetPdf, disableLibreOffice);
+
+  return {
+    path: doc.path,
+    fileName: doc.fileName,
+    renderMode: converted ? 'pdf' : 'native',
   };
 }

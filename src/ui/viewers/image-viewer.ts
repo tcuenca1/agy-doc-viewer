@@ -1,4 +1,5 @@
 import type { DocumentMeta } from '../../shared/types.js';
+import { t } from '../i18n.js';
 import type { ActiveViewerHandle } from './viewer-types.js';
 
 const MIN_SCALE = 0.1;
@@ -42,10 +43,11 @@ export function mountImageViewer(
   const group = document.createElement('div');
   group.className = 'control-group';
 
+  const s = t();
   const btnZoomOut = document.createElement('button');
   btnZoomOut.type = 'button';
   btnZoomOut.textContent = '−';
-  btnZoomOut.title = 'Alejar';
+  btnZoomOut.title = s.zoomOut;
 
   const zoomLabel = document.createElement('span');
   zoomLabel.className = 'control-label';
@@ -54,17 +56,17 @@ export function mountImageViewer(
   const btnZoomIn = document.createElement('button');
   btnZoomIn.type = 'button';
   btnZoomIn.textContent = '+';
-  btnZoomIn.title = 'Acercar';
+  btnZoomIn.title = s.zoomIn;
 
   const btnFit = document.createElement('button');
   btnFit.type = 'button';
-  btnFit.textContent = 'Ajustar';
-  btnFit.title = 'Ajustar a pantalla';
+  btnFit.textContent = s.fit;
+  btnFit.title = s.fitViewport;
 
   const btnActual = document.createElement('button');
   btnActual.type = 'button';
   btnActual.textContent = '1:1';
-  btnActual.title = 'Tamaño real (100%)';
+  btnActual.title = s.actualSize;
 
   group.append(btnZoomOut, zoomLabel, btnZoomIn, btnFit, btnActual);
   controls.appendChild(group);
@@ -147,7 +149,7 @@ export function mountImageViewer(
     getReferenceContext(): string {
       const dims =
         naturalWidth && naturalHeight ? ` (${naturalWidth}×${naturalHeight}px)` : '';
-      return `Referencia de imagen: "${doc.fileName}"${dims}\nRuta: ${doc.path}\nZoom actual: ${Math.round(scale * 100)}%`;
+      return t().refImage(doc.fileName, dims, doc.path, Math.round(scale * 100));
     },
     getSelectedText(): string {
       return '';

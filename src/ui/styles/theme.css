@@ -38,6 +38,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -235,11 +239,48 @@ button:disabled {
 }
 
 .docx-page-body section.docx-word {
+  position: relative;
   background: #ffffff !important;
   color: #111111;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16) !important;
   border-radius: 2px;
   margin-bottom: 0 !important;
+}
+
+.docx-page-divider {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 2px dashed rgba(37, 99, 235, 0.35);
+  pointer-events: none;
+  user-select: none;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  z-index: 5;
+}
+
+.docx-page-divider span {
+  transform: translateY(-50%);
+  margin-right: 10px;
+  padding: 1px 7px;
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--font-family);
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  border-radius: 999px;
+}
+
+.lang-btn {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 /* PPTX Slide Viewer & Speaker Notes */

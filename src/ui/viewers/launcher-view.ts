@@ -1,4 +1,5 @@
 import type { RecentDocumentEntry } from '../../shared/types.js';
+import { t } from '../i18n.js';
 
 export interface LauncherViewOptions {
   recent: RecentDocumentEntry[];
@@ -20,14 +21,15 @@ export function renderLauncherView(
   controls.innerHTML = '';
   stage.innerHTML = '';
 
+  const s = t();
   const wrapper = document.createElement('div');
   wrapper.className = 'launcher';
 
   const hero = document.createElement('div');
   hero.className = 'launcher-hero';
   hero.innerHTML = `
-    <h1>Abrir un documento local</h1>
-    <p class="muted">Ingresa una ruta local o elige un archivo reciente. También puedes pedirle al agente que abra cualquier PDF, DOCX, PPTX o imagen directamente.</p>
+    <h1>${s.launcherHeading}</h1>
+    <p class="muted">${s.launcherDesc}</p>
   `;
   wrapper.appendChild(hero);
 
@@ -37,13 +39,13 @@ export function renderLauncherView(
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'launcher-input';
-  input.placeholder = '~/Documentos/arquitectura.pdf';
-  input.setAttribute('aria-label', 'Ruta de documento local');
+  input.placeholder = s.launcherPlaceholder;
+  input.setAttribute('aria-label', s.launcherInputLabel);
 
   const submitBtn = document.createElement('button');
   submitBtn.type = 'submit';
   submitBtn.className = 'action-btn action-btn-primary';
-  submitBtn.textContent = 'Abrir';
+  submitBtn.textContent = s.launcherOpenBtn;
 
   form.append(input, submitBtn);
   form.addEventListener('submit', (event) => {
@@ -69,13 +71,13 @@ export function renderLauncherView(
   const heading = document.createElement('h3');
   heading.style.margin = '4px 0 8px';
   heading.style.fontSize = '13px';
-  heading.textContent = 'Documentos recientes';
+  heading.textContent = s.recentHeading;
   recentSection.appendChild(heading);
 
   if (options.recent.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'muted';
-    empty.textContent = 'Aún no hay documentos recientes.';
+    empty.textContent = s.noRecent;
     recentSection.appendChild(empty);
   } else {
     const list = document.createElement('div');
@@ -115,7 +117,7 @@ export function renderLauncherView(
     const footer = document.createElement('p');
     footer.className = 'muted';
     footer.style.fontSize = '11px';
-    footer.textContent = `Rutas permitidas: ${options.allowedRoots.join(', ')}`;
+    footer.textContent = s.allowedRootsLabel(options.allowedRoots.join(', '));
     wrapper.appendChild(footer);
   }
 

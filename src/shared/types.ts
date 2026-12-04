@@ -72,6 +72,20 @@ export interface PptxPrepareResponse {
   notesBySlide: Record<string, string>;
 }
 
+export interface DocxPrepareResponse {
+  [key: string]: unknown;
+  path: string;
+  fileName: string;
+  renderMode: 'pdf' | 'native';
+}
+
+export type UiLanguage = 'es' | 'en';
+
+export interface UiPreferences {
+  [key: string]: unknown;
+  language: UiLanguage;
+}
+
 export interface RecentDocumentsResponse {
   [key: string]: unknown;
   recent: RecentDocumentEntry[];

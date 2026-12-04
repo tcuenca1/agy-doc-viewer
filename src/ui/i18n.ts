@@ -35,6 +35,7 @@ export interface UiStrings {
   launcherOpenBtn: string;
   recentHeading: string;
   noRecent: string;
+  attachedFile: string;
   allowedRootsLabel: (roots: string) => string;
   // Controls
   zoomOut: string;
@@ -110,6 +111,7 @@ const ES: UiStrings = {
   launcherOpenBtn: 'Abrir',
   recentHeading: 'Documentos recientes',
   noRecent: 'Aún no hay documentos recientes.',
+  attachedFile: 'Archivo adjunto',
   allowedRootsLabel: (r) => `Rutas permitidas: ${r}`,
   zoomOut: 'Alejar',
   zoomIn: 'Acercar',
@@ -186,6 +188,7 @@ const EN: UiStrings = {
   launcherOpenBtn: 'Open',
   recentHeading: 'Recent documents',
   noRecent: 'No recent documents yet.',
+  attachedFile: 'Attached file',
   allowedRootsLabel: (r) => `Allowed roots: ${r}`,
   zoomOut: 'Zoom out',
   zoomIn: 'Zoom in',

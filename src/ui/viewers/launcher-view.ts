@@ -93,11 +93,18 @@ export function renderLauncherView(
 
       const nameEl = document.createElement('span');
       nameEl.className = 'recent-item-name';
-      nameEl.textContent = item.fileName;
+      nameEl.textContent = item.displayName || item.fileName;
+
+      const isUploadedMedia =
+        item.path.includes('.user_uploaded') ||
+        /^media_\d+_[a-f0-9]+\./i.test(item.fileName);
 
       const pathEl = document.createElement('span');
       pathEl.className = 'recent-item-path';
-      pathEl.textContent = `${item.path} · ${formatBytes(item.sizeBytes)}`;
+      pathEl.textContent = isUploadedMedia
+        ? `${s.attachedFile} · ${formatBytes(item.sizeBytes)}`
+        : `${item.path} · ${formatBytes(item.sizeBytes)}`;
+      btn.title = item.path;
 
       info.append(nameEl, pathEl);
 

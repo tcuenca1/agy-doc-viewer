@@ -3,6 +3,7 @@ export type DocumentKind = 'pdf' | 'docx' | 'pptx' | 'image';
 export interface DocumentMeta {
   path: string;
   fileName: string;
+  displayName?: string;
   extension: string;
   kind: DocumentKind;
   mimeType: string;
@@ -14,6 +15,7 @@ export interface DocumentMeta {
 export interface RecentDocumentEntry {
   path: string;
   fileName: string;
+  displayName?: string;
   kind: DocumentKind;
   sizeBytes: number;
   openedAt: string;

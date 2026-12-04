@@ -176,7 +176,7 @@ function setHeaderForDocument(doc: DocumentMeta): void {
   btnHome.hidden = false;
   docBadgeEl.hidden = false;
   docBadgeEl.textContent = doc.kind.toUpperCase();
-  docTitleEl.textContent = doc.fileName;
+  docTitleEl.textContent = doc.displayName || doc.fileName;
   docTitleEl.title = doc.path;
   docMetaEl.textContent = formatBytes(doc.sizeBytes);
   refreshContextButtons();

@@ -7,6 +7,7 @@ import { readDocumentChunk, sanitizeSvgMarkup } from '../src/server/loaders/chun
 import { sanitizeDocxHtml } from '../src/server/loaders/docx-converter.js';
 import { extractPptxSpeakerNotes, preparePptx } from '../src/server/loaders/pptx-converter.js';
 import { RecentStore } from '../src/server/loaders/recent-store.js';
+import { resolveDocumentDisplayName } from '../src/server/loaders/title-resolver.js';
 import type { DocumentMeta } from '../src/shared/types.js';
 
 describe('Loaders & Sanitizers', () => {
@@ -92,10 +93,15 @@ describe('Loaders & Sanitizers', () => {
     expect(result.html).not.toContain('https://evil.example');
   });
 
-  it('persists and deduplicates recent documents', async () => {
+  it('persists, deduplicates, and auto-prunes missing recent documents', async () => {
     const store = new RecentStore(tempDir);
+    const pathA = path.join(tempDir, 'a.pdf');
+    const pathB = path.join(tempDir, 'b.png');
+    await fs.writeFile(pathA, '%PDF-1.4');
+    await fs.writeFile(pathB, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
     const docA: DocumentMeta = {
-      path: path.join(tempDir, 'a.pdf'),
+      path: pathA,
       fileName: 'a.pdf',
       extension: '.pdf',
       kind: 'pdf',
@@ -105,7 +111,7 @@ describe('Loaders & Sanitizers', () => {
     };
     const docB: DocumentMeta = {
       ...docA,
-      path: path.join(tempDir, 'b.png'),
+      path: pathB,
       fileName: 'b.png',
       extension: '.png',
       kind: 'image',
@@ -121,6 +127,69 @@ describe('Loaders & Sanitizers', () => {
     expect(list).toHaveLength(2);
     expect(list[0]?.fileName).toBe('a.pdf');
     expect(list[1]?.fileName).toBe('b.png');
+
+    // Delete b.png from disk and verify list() prunes it automatically
+    await fs.rm(pathB);
+    const pruned = await freshStore.list();
+    expect(pruned).toHaveLength(1);
+    expect(pruned[0]?.fileName).toBe('a.pdf');
+  });
+
+  it('resolves readable titles for uploaded media_* files across DOCX, PPTX, and PDF', async () => {
+    // DOCX with core title
+    const docxZip = new JSZip();
+    docxZip.file(
+      'docProps/core.xml',
+      '<cp:coreProperties><dc:title>Informe de Laboratorio 3</dc:title></cp:coreProperties>',
+    );
+    const mediaDocx = path.join(tempDir, 'media_1796426935800_368a1d1d.docx');
+    await fs.writeFile(mediaDocx, await docxZip.generateAsync({ type: 'nodebuffer' }));
+    expect(
+      await resolveDocumentDisplayName({
+        path: mediaDocx,
+        fileName: path.basename(mediaDocx),
+        kind: 'docx',
+      }),
+    ).toBe('Informe de Laboratorio 3');
+
+    // PPTX with Slide 1 title fallback
+    const pptxZip = new JSZip();
+    pptxZip.file(
+      'ppt/slides/slide1.xml',
+      '<p:sld><a:p><a:r><a:t>Arquitectura Hexagonal en Node.js</a:t></a:r></a:p></p:sld>',
+    );
+    const mediaPptx = path.join(tempDir, 'media_1796426942486_20552208.pptx');
+    await fs.writeFile(mediaPptx, await pptxZip.generateAsync({ type: 'nodebuffer' }));
+    expect(
+      await resolveDocumentDisplayName({
+        path: mediaPptx,
+        fileName: path.basename(mediaPptx),
+        kind: 'pptx',
+      }),
+    ).toBe('Arquitectura Hexagonal en Node.js');
+
+    // PDF with /Title metadata
+    const mediaPdf = path.join(tempDir, 'media_1796426946627_b2c06b8f.pdf');
+    await fs.writeFile(mediaPdf, '%PDF-1.4\n1 0 obj << /Title (Manual de Usuario) >> endobj\n%%EOF');
+    expect(
+      await resolveDocumentDisplayName({
+        path: mediaPdf,
+        fileName: path.basename(mediaPdf),
+        kind: 'pdf',
+      }),
+    ).toBe('Manual de Usuario');
+
+    // Explicit title takes precedence
+    expect(
+      await resolveDocumentDisplayName(
+        {
+          path: mediaPdf,
+          fileName: path.basename(mediaPdf),
+          kind: 'pdf',
+        },
+        'Nombre Original.pdf',
+      ),
+    ).toBe('Nombre Original.pdf');
   });
 
   it('extracts PPTX speaker notes and prepares native mode when LibreOffice is disabled', async () => {

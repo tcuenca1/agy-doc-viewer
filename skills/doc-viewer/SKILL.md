@@ -25,6 +25,7 @@ image inside Antigravity.
 ## Tips
 
 - Always pass an absolute local path (or `~/...` path).
+- When opening an uploaded chat attachment (`media_*`), pass the original document filename in the optional `title` parameter if known.
 - For PDFs and PPTX decks, pass the optional `page` parameter (1-based) when
   referring to a specific page or slide.
 - Call `open_document` with `{}` if the user simply wants to open the Doc Viewer

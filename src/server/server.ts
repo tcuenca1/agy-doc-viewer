@@ -27,6 +27,7 @@ import {
 } from './loaders/pptx-converter.js';
 import { PreferencesStore } from './loaders/preferences-store.js';
 import { RecentStore } from './loaders/recent-store.js';
+import { resolveDocumentDisplayName } from './loaders/title-resolver.js';
 import { loadAppHtml } from './resources/ui-loader.js';
 import {
   DocumentAccessError,
@@ -110,7 +111,11 @@ export function createDocViewerServer(options: DocViewerServerOptions = {}): Mcp
     },
   );
 
-  const handleOpenDocument = async (args: { path?: string; page?: number }) => {
+  const handleOpenDocument = async (args: {
+    path?: string;
+    page?: number;
+    title?: string;
+  }) => {
     const recent = await recentStore.list();
 
     if (!args.path || !args.path.trim()) {
@@ -132,6 +137,7 @@ export function createDocViewerServer(options: DocViewerServerOptions = {}): Mcp
 
     try {
       const doc = validator.validate(args.path, args.page);
+      doc.displayName = await resolveDocumentDisplayName(doc, args.title);
       const updatedRecent = await recentStore.record(doc);
       const payload: OpenDocumentSuccessPayload = {
         mode: 'document',
@@ -139,17 +145,21 @@ export function createDocViewerServer(options: DocViewerServerOptions = {}): Mcp
         recent: updatedRecent,
       };
 
+      const label = doc.displayName || doc.fileName;
       const pageHint = doc.initialPage ? ` at page ${doc.initialPage}` : '';
       return {
         content: [
           {
             type: 'text' as const,
-            text: `Opened ${doc.kind.toUpperCase()} document "${doc.fileName}" (${formatBytes(doc.sizeBytes)})${pageHint} from ${doc.path}.`,
+            text: `Opened ${doc.kind.toUpperCase()} document "${label}" (${formatBytes(doc.sizeBytes)})${pageHint} from ${doc.path}.`,
           },
         ],
         structuredContent: payload,
       };
     } catch (error) {
+      if (error instanceof DocumentAccessError && error.code === 'NOT_FOUND') {
+        await recentStore.remove(args.path);
+      }
       return toToolError(error);
     }
   };
@@ -172,6 +182,12 @@ export function createDocViewerServer(options: DocViewerServerOptions = {}): Mcp
           .min(1)
           .optional()
           .describe('Optional initial 1-based page number for PDF files.'),
+        title: z
+          .string()
+          .optional()
+          .describe(
+            'Optional human-readable document title or original filename (useful for uploaded media_* files).',
+          ),
       },
       _meta: {
         ui: {
@@ -205,6 +221,12 @@ export function createDocViewerServer(options: DocViewerServerOptions = {}): Mcp
           .min(1)
           .optional()
           .describe('Optional initial 1-based page number for PDF files.'),
+        title: z
+          .string()
+          .optional()
+          .describe(
+            'Optional human-readable document title or original filename (useful for uploaded media_* files).',
+          ),
       },
       _meta: {
         ui: {
@@ -312,6 +334,7 @@ export function createDocViewerServer(options: DocViewerServerOptions = {}): Mcp
       inputSchema: {
         path: z.string().describe('Local file path entered or chosen by the user.'),
         page: z.number().int().min(1).optional(),
+        title: z.string().optional(),
       },
       _meta: {
         ui: {
